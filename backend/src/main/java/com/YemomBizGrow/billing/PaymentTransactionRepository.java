@@ -28,4 +28,6 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     Optional<PaymentTransaction> findByTxRefAndOrganizationIdForUpdate(@Param("txRef") String txRef, @Param("organizationId") UUID organizationId);
 
     Page<PaymentTransaction> findAllByOrganizationIdOrderByCreatedAtDesc(UUID organizationId, Pageable pageable);
+
+    java.util.List<PaymentTransaction> findByStatusAndRetryCountLessThan(PaymentStatus status, int maxRetries);
 }

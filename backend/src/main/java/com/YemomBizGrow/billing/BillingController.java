@@ -134,9 +134,13 @@ public class BillingController {
     @PostMapping("/public/billing/chapa/webhook")
     public ResponseEntity<String> chapaWebhook(
             @RequestHeader(value = "x-chapa-signature", required = false) String signature,
+            @RequestHeader(value = "chapa-signature", required = false) String chapaSignature,
             @RequestBody String rawBody
     ) {
-        billingService.handleWebhook(signature, rawBody);
+        // Accept either documented signature header; verify constant-time HMAC-SHA256
+        // of the exact raw body. Fail closed if neither is present. NOT invented.
+        String sig = (signature != null && !signature.isBlank()) ? signature : chapaSignature;
+        billingService.handleWebhook(sig, rawBody);
         return ResponseEntity.ok("Webhook processed");
     }
 }

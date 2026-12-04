@@ -244,10 +244,30 @@ public class BillingService {
 
         ChapaClient.ChapaVerifyResult verifyResult = chapaClient.verify(txRef);
 
-        // Strict fail-closed verification
+        // Strict fail-closed verification, BUT distinguish transient provider
+        // errors from definitive payment failure (no silent FAILED on outage).
         if (!verifyResult.success() || !"success".equalsIgnoreCase(verifyResult.status())) {
+            if ("pending".equalsIgnoreCase(verifyResult.status())) {
+                tx.setStatus(PaymentStatus.PENDING);
+                tx.setLastProviderStatus(verifyResult.status());
+                transactionRepository.save(tx);
+                return new VerifyPaymentResponse(txRef, PaymentStatus.PENDING, tx.getAmountEtb(), tx.getCurrency(),
+                        tx.getPlan() != null ? tx.getPlan().getName() : "Subscription", null, "Payment pending; not yet verified");
+            }
+            if (verifyResult.transientFailure()) {
+                tx.setStatus(PaymentStatus.REQUIRES_RECONCILIATION);
+                tx.setFailureReason("Temporary provider error; recoverable: " + verifyResult.message());
+                tx.setLastProviderStatus(verifyResult.status());
+                tx.setRetryCount(tx.getRetryCount() + 1);
+                transactionRepository.save(tx);
+                recordBillingHistory(orgId, tx.getId(), null, BillingEventType.PAYMENT_FAILED,
+                        "Temporary provider error; reconciliation required: " + verifyResult.message(), tx.getAmountEtb());
+                return new VerifyPaymentResponse(txRef, PaymentStatus.REQUIRES_RECONCILIATION, tx.getAmountEtb(), tx.getCurrency(),
+                        tx.getPlan() != null ? tx.getPlan().getName() : "Subscription", null, "Temporary provider error; will reconcile. Not a definitive payment failure.");
+            }
             tx.setStatus(PaymentStatus.FAILED);
             tx.setFailureReason("Provider verification failed: " + verifyResult.message());
+            tx.setLastProviderStatus(verifyResult.status());
             transactionRepository.save(tx);
             recordBillingHistory(orgId, tx.getId(), null, BillingEventType.PAYMENT_FAILED,
                     "Payment failed: " + verifyResult.message(), tx.getAmountEtb());
@@ -299,7 +319,7 @@ public class BillingService {
                     tx.getPlan().getName(), null, msg);
         }
 
-        // All validation passed — mark as successful and activate subscription
+        // All validation passed ΓÇö mark as successful and activate subscription
         tx.setStatus(PaymentStatus.SUCCESS);
         tx.setVerifiedAt(Instant.now());
         tx.setChapaTransactionId(verifyResult.chapaTransactionId() != null ? verifyResult.chapaTransactionId() : txRef);
@@ -385,6 +405,13 @@ public class BillingService {
         ChapaClient.ChapaVerifyResult verifyResult = chapaClient.verify(webhookTxRef);
         if (!verifyResult.success() || !"success".equalsIgnoreCase(verifyResult.status())) {
             log.warn("Chapa server verification failed for webhook txRef {}: {}", webhookTxRef, verifyResult.message());
+            if (verifyResult.transientFailure()) {
+                tx.setStatus(PaymentStatus.REQUIRES_RECONCILIATION);
+                tx.setFailureReason("Temporary provider error; reconciliation required: " + verifyResult.message());
+                tx.setRetryCount(tx.getRetryCount() + 1);
+                transactionRepository.save(tx);
+                return;
+            }
             tx.setStatus(PaymentStatus.FAILED);
             tx.setFailureReason("Server verification failed: " + verifyResult.message());
             transactionRepository.save(tx);
@@ -514,6 +541,42 @@ public class BillingService {
                 "OrganizationSubscription", sub.getId(), Map.of("scheduledPlan", String.valueOf(scheduledSlug)));
 
         return OrganizationSubscriptionResponse.from(saved);
+    }
+
+    /** System reconciliation for transient provider failures (no caller auth; bounded retry). */
+    @Transactional
+    public void reconcileTransaction(String txRef) {
+        PaymentTransaction tx = transactionRepository.findByTxRefForUpdate(txRef).orElse(null);
+        if (tx == null || tx.getStatus() == PaymentStatus.SUCCESS) return;
+        ChapaClient.ChapaVerifyResult v = chapaClient.verify(txRef);
+        tx.setLastReconciliationAt(Instant.now());
+        tx.setLastProviderStatus(v.status());
+        if (v.success() && "success".equalsIgnoreCase(v.status())
+                && v.amount() != null && v.amount().compareTo(tx.getAmountEtb()) == 0
+                && v.currency() != null && v.currency().equalsIgnoreCase(tx.getCurrency())
+                && v.txRef() != null && v.txRef().equals(tx.getTxRef())
+                && v.chapaTransactionId() != null && !v.chapaTransactionId().isBlank()) {
+            tx.setStatus(PaymentStatus.SUCCESS);
+            tx.setVerifiedAt(Instant.now());
+            tx.setChapaTransactionId(v.chapaTransactionId());
+            transactionRepository.save(tx);
+            OrganizationSubscription sub = subscriptionRepository.findByOrganizationId(tx.getOrganizationId())
+                    .orElseGet(() -> createDefaultFreeSubscription(tx.getOrganizationId()));
+            applyPaidActivation(sub, tx, tx.getOrganizationId());
+            subscriptionRepository.save(sub);
+            return;
+        }
+        if (v.transientFailure()) {
+            tx.setRetryCount(tx.getRetryCount() + 1);
+            // bounded retry; remain recoverable, never silently FAILED
+            tx.setStatus(PaymentStatus.REQUIRES_RECONCILIATION);
+            tx.setNextRetryAt(Instant.now().plusSeconds(Math.min(3600, 30L * (1L << Math.min(10, tx.getRetryCount())))));
+        } else if (!"pending".equalsIgnoreCase(v.status())) {
+            // definitive unsuccessful / invalid -> FAILED only when provider says so
+            tx.setStatus(PaymentStatus.FAILED);
+            tx.setFailureReason("Reconciliation: definitive failure: " + v.message());
+        }
+        transactionRepository.save(tx);
     }
 
     // --- Internal Helpers ---
