@@ -16,6 +16,8 @@ export interface AppSidebarProps {
   onSelectOrg: (organizationId: string) => void;
   onLogout: () => void;
   pathname: string;
+  /** Called when a nav link is selected (e.g. close mobile drawer). */
+  onItemClick?: (href: string) => void;
 }
 
 /** Persistent desktop/tablet sidebar. Content margin adjusts on collapse. */
@@ -26,10 +28,9 @@ export function AppSidebar({
   user,
   currentOrg,
   onLogout,
+  onItemClick,
 }: AppSidebarProps) {
-  const handleItemClick = useCallback(() => {
-    /* next/link handles navigation; retained for analytics/future use */
-  }, []);
+  const handleItemClick = useCallback((href: string) => onItemClick?.(href), [onItemClick]);
 
   return (
     <aside

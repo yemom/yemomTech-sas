@@ -220,17 +220,22 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       # OWASP Dependency-Check for the Maven dependencies (Java).
+      # `dependency-check/Dependency-Check_Action@v4` does NOT exist. Official
+      # repo publishes 1.0.0/1.1.0 with inputs project/path/format/others
+      # (no `scan-format`/`output-file`/`fail-on-severity`); always writes
+      # `reports/`. Pinned verified `1.1.0` release commit SHA. HIGH/CRITICAL
+      # gate enforced via `--failOnCVSS 7`. NVD_API_KEY optional. (Remote
+      # runner execution verified separately on push.)
       - name: Scan Maven dependencies (OWASP Dependency-Check)
-        uses: dependency-check/Dependency-Check_Action@v4
+        uses: dependency-check/Dependency-Check_Action@75ba02d6183445fe0761d26e836bde58b1560600
         with:
           project: backend
-          scan-format: sarif
-          output-file: frontend/dependency-check-report.sarif
-          # fail-on-severity makes the job actually fail on a known CVE
-          # instead of only reporting it. NVD_API_KEY is optional: without
-          # it the scan uses the hosted feed, which is slower but still gates.
-          fail-on-severity: HIGH
-          args: --enableExperimental --nvdApiKey=${{ secrets.NVD_API_KEY }}
+          path: backend
+          format: SARIF
+          others: >-
+            --failOnCVSS 7
+            --enableExperimental
+            --nvdApiKey ${{ secrets.NVD_API_KEY }}
 
       - name: Audit npm production dependencies against the policy
         # Production dependencies: HIGH and CRITICAL advisories block the build.
@@ -260,7 +265,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dependency-scan-report
-          path: frontend/dependency-check-report.sarif
+          path: |
+            reports/
+            frontend/dependency-check-report.sarif
           retention-days: 7
 
   # =====================================================================

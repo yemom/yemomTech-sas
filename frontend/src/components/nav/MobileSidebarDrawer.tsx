@@ -88,7 +88,7 @@ export function MobileSidebarDrawer({
       <div
         ref={drawerRef}
         className="absolute left-0 top-0 bottom-0 w-64 max-w-[85vw] bg-white shadow-xl"
-        onClickCapture={() => {
+onClickCapture={() => {
           // Close drawer after selecting a navigation link (not on toggles).
           const target = drawerRef.current;
           window.setTimeout(() => {
