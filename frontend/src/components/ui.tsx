@@ -227,6 +227,16 @@ const BADGE_STYLES: Record<string, string> = {
   PAST_DUE: "bg-rose-50 text-rose-700 ring-rose-200",
   CANCELLED: "bg-slate-100 text-slate-600 ring-slate-200",
   REFUNDED: "bg-amber-50 text-amber-700 ring-amber-200",
+  CONNECTED: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  INVALID_CREDENTIALS: "bg-rose-50 text-rose-700 ring-rose-200",
+  UNREACHABLE: "bg-amber-50 text-amber-700 ring-amber-200",
+  DISCONNECTED: "bg-slate-100 text-slate-600 ring-slate-200",
+  ERROR: "bg-rose-50 text-rose-700 ring-rose-200",
+  FAILURE: "bg-rose-50 text-rose-700 ring-rose-200",
+  publish: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  draft: "bg-slate-100 text-slate-600 ring-slate-200",
+  pending: "bg-amber-50 text-amber-700 ring-amber-200",
+  private: "bg-purple-50 text-purple-700 ring-purple-200",
 };
 
 export function Badge({ status, children }: { status: string; children?: ReactNode }) {

@@ -147,3 +147,30 @@ export const leadActivitySchema = z.object({
   description: z.string().min(1, "Description is required.").max(2000, "Description must be at most 2000 characters."),
 });
 export type LeadActivityInput = z.infer<typeof leadActivitySchema>;
+
+
+/* ---------------------------------- CMS / WordPress ---------------------------------- */
+
+export const wordPressConnectionSchema = z.object({
+  websiteId: z.string().optional(),
+  siteUrl: z
+    .string()
+    .min(1, "WordPress site URL is required.")
+    .max(2048, "URL must be at most 2048 characters.")
+    .refine((v) => /^https?:\/\/.+/i.test(v.trim()), "URL must start with https:// or http://"),
+  username: requiredName(255, "WordPress username"),
+  applicationPassword: z
+    .string()
+    .min(1, "WordPress Application Password is required.")
+    .max(512, "Application Password is too long."),
+});
+export type WordPressConnectionInput = z.infer<typeof wordPressConnectionSchema>;
+
+export const wordPressContentSchema = z.object({
+  title: requiredName(500, "Title"),
+  content: z.string(),
+  slug: z.string().max(255, "Slug must be at most 255 characters.").optional(),
+  excerpt: z.string().max(2000, "Excerpt must be at most 2000 characters.").optional(),
+  status: z.enum(["draft", "pending", "publish", "private"]),
+});
+export type WordPressContentInput = z.infer<typeof wordPressContentSchema>;

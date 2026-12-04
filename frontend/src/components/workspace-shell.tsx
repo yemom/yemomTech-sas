@@ -11,7 +11,10 @@ import { useAuth } from "@/lib/auth/auth-context";
 const NAV_ITEMS = [
   { href: "/workspace", label: "Dashboard" },
   { href: "/workspace/websites", label: "Websites" },
+  { href: "/workspace/cms", label: "CMS" },
   { href: "/workspace/analytics", label: "Analytics" },
+  { href: "/workspace/tracking", label: "Tracking & GTM" },
+  { href: "/workspace/conversions", label: "Conversions" },
   { href: "/workspace/leads", label: "Leads & CRM" },
   { href: "/workspace/ai", label: "AI Insights & Bot" },
   { href: "/workspace/campaigns", label: "Campaigns" },

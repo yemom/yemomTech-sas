@@ -241,23 +241,36 @@ public class AiService {
             throw new BadRequestException("Chatbot is currently disabled for this organization");
         }
 
-        // --- Rate limiting: max 5 messages per minute per session ---
-        // TODO: Integrate with Spring RateLimiter or Redis-based rate limiter
-        // For now, basic guard: check recent message count
-        long recentCount = messageRepository.countByConversationIdAndCreatedAtAfter(
-                request.sessionId(), Instant.now().minusSeconds(60)
-        );
-        if (recentCount >= 5) {
+        // ---- Layered rate limiting (§4): cannot be bypassed by session rotation ----
+        // sessionId is caller-controlled; session-only limits are insufficient.
+        // Limits are applied atomically in Redis where available with a safe
+        // bounded in-process fallback; no personal info / full content logged.
+        String sessionKey = request.sessionId().toString();
+        String ipKey = (clientIp == null || clientIp.isBlank()) ? "unknown" : clientIp.trim();
+        // Missing session id is rejected by bean validation; still require non-null here.
+        if (request.sessionId() == null) {
+            throw new BadRequestException("Session ID is required");
+        }
+        // Per-IP limit (session rotation cannot bypass). Unknown IP bucketed together.
+        if (generationGuard.publicChatRateLimited("ip:" + ipKey, 30, 60)) {
+            throw new BadRequestException("Rate limit exceeded for this client");
+        }
+        // Per-session limit.
+        if (generationGuard.publicChatRateLimited("session:" + sessionKey, 5, 60)) {
             throw new BadRequestException("Rate limit exceeded: too many messages per minute");
+        }
+        // Per-organization limit (public widget cannot exhaust a provider account).
+        if (generationGuard.publicChatRateLimited("org:" + organization.getId(), 120, 60)) {
+            throw new BadRequestException("Rate limit exceeded for this organization");
         }
 
         // Find or create conversation
         ChatbotConversation conversation = conversationRepository
-                .findByOrganizationIdAndSessionId(organization.getId(), request.sessionId().toString())
+                .findByOrganizationIdAndSessionId(organization.getId(), sessionKey)
                 .orElseGet(() -> {
                     ChatbotConversation conv = new ChatbotConversation();
                     conv.setOrganizationId(organization.getId());
-                    conv.setSessionId(request.sessionId().toString());
+                    conv.setSessionId(sessionKey);
                     return conv;
                 });
 
@@ -271,6 +284,25 @@ public class AiService {
             conversation.setVisitorPhone(request.visitorPhone().trim());
         }
         conversation.setUpdatedAt(Instant.now());
+
+        // Secondary persisted checks (defense in depth), before mutating.
+        // (a) caller-supplied session id
+        long recentBySession = messageRepository.countByConversationIdAndCreatedAtAfter(
+                request.sessionId(), Instant.now().minusSeconds(60)
+        );
+        if (recentBySession >= 5) {
+            throw new BadRequestException("Rate limit exceeded: too many messages per minute");
+        }
+        // (b) real conversation id for an existing persisted conversation
+        if (conversation.getId() != null) {
+            long recentCount = messageRepository.countByConversationIdAndCreatedAtAfter(
+                    conversation.getId(), Instant.now().minusSeconds(60)
+            );
+            if (recentCount >= 5) {
+                throw new BadRequestException("Rate limit exceeded: too many messages per minute");
+            }
+        }
+
         ChatbotConversation savedConv = conversationRepository.save(conversation);
 
         // Record User Message

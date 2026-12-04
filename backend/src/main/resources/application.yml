@@ -108,11 +108,22 @@ app:
     redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:3000/workspace/analytics/callback}
   frontend:
     base-url: ${FRONTEND_URL:http://localhost:3000}
+  mail:
+    # Sender address for transactional mail. Accepts MAIL_FROM; falls back
+    # to the no-reply default when unset (no silent empty sender).
+    from-address: ${MAIL_FROM:no-reply@yemombizgrow.com}
   ai:
     openai:
       api-key: ${OPENAI_API_KEY:}
       model: ${OPENAI_MODEL:gpt-4o-mini}
       base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+  cms:
+    wordpress:
+      require-https: ${WORDPRESS_REQUIRE_HTTPS:true}
+      allow-loopback-for-test: false
+      connect-timeout-seconds: ${WORDPRESS_CONNECT_TIMEOUT_SECONDS:10}
+      read-timeout-seconds: ${WORDPRESS_READ_TIMEOUT_SECONDS:20}
+      max-response-size-bytes: ${WORDPRESS_MAX_RESPONSE_SIZE_BYTES:5242880}
 
 bizgrow:
   billing:

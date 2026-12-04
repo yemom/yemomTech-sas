@@ -55,4 +55,37 @@ public class OrganizationSubscription extends TimestampedEntity {
 
     @Column(name = "chapa_subscription_id")
     private String chapaSubscriptionId;
+
+    /* ---------- scheduled plan change (e.g. downgrade at period end) ---------- */
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "scheduled_plan_id", nullable = true)
+    private SubscriptionPlan scheduledPlan;
+
+    @Column(name = "scheduled_change_at")
+    private Instant scheduledChangeAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "scheduled_change_type", length = 40)
+    private ScheduledChangeType scheduledChangeType;
+
+    @Column(name = "scheduled_change_requested_by")
+    private java.util.UUID scheduledChangeRequestedBy;
+
+    /** Optimistic locking to protect concurrent subscription changes. */
+    @jakarta.persistence.Version
+    @Column(name = "version", nullable = false)
+    private long version = 0L;
+
+    /** True while a paid plan is active and paid entitlements must be preserved. */
+    public boolean isActivePaid() {
+        return (status == SubscriptionStatus.ACTIVE || status == SubscriptionStatus.TRIALING)
+                && plan != null
+                && plan.getPriceEtb() != null
+                && plan.getPriceEtb().signum() > 0;
+    }
+
+    public boolean hasScheduledChange() {
+        return scheduledPlan != null && scheduledChangeAt != null && scheduledChangeType != null;
+    }
 }

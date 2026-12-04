@@ -106,6 +106,36 @@ public class AiGenerationGuard {
         }
     }
 
+    private static final String PUBLIC_CHAT_PREFIX = "ai:public-chat:rate:";
+
+    /**
+     * Layered public-chatbot rate limit. {@code key} is a namespaced bucket
+     * (e.g. {@code ip:...}, {@code session:...}, {@code org:...}). Atomic
+     * INCR+EXPIRE in Redis; bounded in-process fallback when Redis is down
+     * (safe degraded behavior + metric). Returns {@code true} when limited.
+     */
+    public boolean publicChatRateLimited(String key, int maxPerWindow, int windowSeconds) {
+        String redisKey = PUBLIC_CHAT_PREFIX + key;
+        try {
+            Long count = redis.execute(INCR_EXPIRE_SCRIPT, Collections.singletonList(redisKey),
+                    String.valueOf(windowSeconds));
+            return count != null && count > maxPerWindow;
+        } catch (RuntimeException e) {
+            degraded(e.getMessage());
+            // bounded local fallback
+            long now = System.currentTimeMillis();
+            if (localCounters.size() > MAX_LOCAL_KEYS) localCounters.clear();
+            long[] counter = localCounters.compute(redisKey, (k, current) -> {
+                if (current == null || now - current[1] > windowSeconds * 1000L) {
+                    return new long[]{1L, now};
+                }
+                current[0]++;
+                return current;
+            });
+            return counter[0] > maxPerWindow;
+        }
+    }
+
     /** Release the generation slot. Safe to call even if the lock expired. */
     public void release(UUID organizationId) {
         String key = LOCK_PREFIX + organizationId;
