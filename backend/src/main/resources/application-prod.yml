@@ -30,3 +30,7 @@ app:
     invitation:
       # Raw invitation tokens must never be returned in production.
       expose-dev-token: false
+  cms:
+    wordpress:
+      require-https: true
+      allow-loopback-for-test: false

@@ -135,6 +135,18 @@ public class StartupValidator {
                 fail("API documentation must be disabled in production "
                         + "(springdoc.api-docs.enabled=false, springdoc.swagger-ui.enabled=false).");
             }
+
+            // 7. WordPress SSRF & Transport Security Validation
+            boolean allowLoopback = environment.getProperty(
+                    "app.cms.wordpress.allow-loopback-for-test", Boolean.class, Boolean.FALSE);
+            if (allowLoopback) {
+                fail("app.cms.wordpress.allow-loopback-for-test must be false in production.");
+            }
+            boolean requireHttps = environment.getProperty(
+                    "app.cms.wordpress.require-https", Boolean.class, Boolean.TRUE);
+            if (!requireHttps) {
+                fail("app.cms.wordpress.require-https must be true in production.");
+            }
         }
     }
 

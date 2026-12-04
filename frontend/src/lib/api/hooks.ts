@@ -24,6 +24,9 @@ import type {
   ChatbotConfig,
   ChatbotConfigRequest,
   ComprehensiveReport,
+  ConversionEvent,
+  ConversionFunnel,
+  ConversionSummary,
   CreateCampaignRequest,
   Dashboard,
   GoogleAccessibleResources,
@@ -43,6 +46,12 @@ import type {
   MembershipStatus,
   MessageResponse,
   Organization,
+  ServerConversionEventPayload,
+  TrackingConfig,
+  TrackingEventType,
+  TrackingSnippets,
+  TrackingVerifyResult,
+  UpsertTrackingConfigPayload,
   OrganizationSubscription,
   Page,
   PaymentTransaction,
@@ -57,6 +66,14 @@ import type {
   UpdateClientRelationshipRequest,
   VerifyPaymentResponse,
   Website,
+  WordPressConnection,
+  WordPressConnectionRequest,
+  WordPressContentPage,
+  WordPressContentPayload,
+  WordPressPage,
+  WordPressPost,
+  WordPressSyncSummary,
+  CmsSyncLog,
 } from "@/lib/api/types";
 
 export const queryKeys = {
@@ -1092,5 +1109,421 @@ export function useBillingHistory(orgId: string, page = 0, size = 20) {
         `/organizations/${orgId}/billing/history?page=${page}&size=${size}`,
       ),
     enabled: Boolean(orgId),
+  });
+}
+
+
+/* ---------------------------------- CMS / WordPress ---------------------------------- */
+
+export function useWordPressConnections(orgId: string | null) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "cms", "wordpress", "connections"],
+    queryFn: () =>
+      api.get<WordPressConnection[]>(
+        `/organizations/${orgId}/cms/wordpress/connections`,
+      ),
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useWordPressConnection(orgId: string | null, connectionId: string | null) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId],
+    queryFn: () =>
+      api.get<WordPressConnection>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}`,
+      ),
+    enabled: Boolean(orgId && connectionId),
+  });
+}
+
+export function useConnectWordPress(orgId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WordPressConnectionRequest) =>
+      api.post<WordPressConnection>(
+        `/organizations/${orgId}/cms/wordpress/connections`,
+        body,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections"],
+      });
+    },
+  });
+}
+
+export function useValidateWordPressConnection(orgId: string, connectionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<WordPressConnection>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/validate`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections"],
+      });
+    },
+  });
+}
+
+export function useDisconnectWordPressConnection(orgId: string, connectionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<WordPressConnection>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/disconnect`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections"],
+      });
+    },
+  });
+}
+
+export function useDeleteWordPressConnection(orgId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (connectionId: string) =>
+      api.delete<void>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections"],
+      });
+    },
+  });
+}
+
+export function useSyncWordPress(orgId: string, connectionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<WordPressSyncSummary>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/sync`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections"],
+      });
+    },
+  });
+}
+
+export function useCmsSyncLogs(orgId: string | null, connectionId: string | null, page = 0) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "sync-logs", page],
+    queryFn: () =>
+      api.get<Page<CmsSyncLog>>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/sync-logs?page=${page}&size=10`,
+      ),
+    enabled: Boolean(orgId && connectionId),
+  });
+}
+
+export function useWordPressPosts(
+  orgId: string | null,
+  connectionId: string | null,
+  params: { page?: number; perPage?: number; search?: string; status?: string; orderby?: string; order?: string },
+) {
+  const query = new URLSearchParams();
+  query.set("page", String(params.page ?? 1));
+  query.set("per_page", String(params.perPage ?? 10));
+  if (params.search) query.set("search", params.search);
+  if (params.status) query.set("status", params.status);
+  if (params.orderby) query.set("orderby", params.orderby);
+  if (params.order) query.set("order", params.order);
+
+  return useQuery({
+    queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "posts", params],
+    queryFn: () =>
+      api.get<WordPressContentPage<WordPressPost>>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/posts?${query.toString()}`,
+      ),
+    enabled: Boolean(orgId && connectionId),
+  });
+}
+
+export function useWordPressPost(orgId: string | null, connectionId: string | null, postId: string | null) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "posts", postId],
+    queryFn: () =>
+      api.get<WordPressPost>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/posts/${postId}`,
+      ),
+    enabled: Boolean(orgId && connectionId && postId),
+  });
+}
+
+export function useCreateWordPressPost(orgId: string, connectionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WordPressContentPayload) =>
+      api.post<WordPressPost>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/posts`,
+        body,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "posts"],
+      });
+    },
+  });
+}
+
+export function useUpdateWordPressPost(orgId: string, connectionId: string, postId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<WordPressContentPayload>) =>
+      api.put<WordPressPost>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/posts/${postId}`,
+        body,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "posts"],
+      });
+    },
+  });
+}
+
+export function usePublishWordPressPost(orgId: string, connectionId: string, postId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<WordPressPost>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/posts/${postId}/publish`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "posts"],
+      });
+    },
+  });
+}
+
+export function useDeleteWordPressPost(orgId: string, connectionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (postId: number) =>
+      api.delete<void>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/posts/${postId}`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "posts"],
+      });
+    },
+  });
+}
+
+export function useWordPressPages(
+  orgId: string | null,
+  connectionId: string | null,
+  params: { page?: number; perPage?: number; search?: string; status?: string; orderby?: string; order?: string },
+) {
+  const query = new URLSearchParams();
+  query.set("page", String(params.page ?? 1));
+  query.set("per_page", String(params.perPage ?? 10));
+  if (params.search) query.set("search", params.search);
+  if (params.status) query.set("status", params.status);
+  if (params.orderby) query.set("orderby", params.orderby);
+  if (params.order) query.set("order", params.order);
+
+  return useQuery({
+    queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "pages", params],
+    queryFn: () =>
+      api.get<WordPressContentPage<WordPressPage>>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/pages?${query.toString()}`,
+      ),
+    enabled: Boolean(orgId && connectionId),
+  });
+}
+
+export function useWordPressPage(orgId: string | null, connectionId: string | null, pageId: string | null) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "pages", pageId],
+    queryFn: () =>
+      api.get<WordPressPage>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/pages/${pageId}`,
+      ),
+    enabled: Boolean(orgId && connectionId && pageId),
+  });
+}
+
+export function useCreateWordPressPage(orgId: string, connectionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WordPressContentPayload) =>
+      api.post<WordPressPage>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/pages`,
+        body,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "pages"],
+      });
+    },
+  });
+}
+
+export function useUpdateWordPressPage(orgId: string, connectionId: string, pageId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<WordPressContentPayload>) =>
+      api.put<WordPressPage>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/pages/${pageId}`,
+        body,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "pages"],
+      });
+    },
+  });
+}
+
+export function usePublishWordPressPage(orgId: string, connectionId: string, pageId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<WordPressPage>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/pages/${pageId}/publish`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "pages"],
+      });
+    },
+  });
+}
+
+export function useDeleteWordPressPage(orgId: string, connectionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (pageId: number) =>
+      api.delete<void>(
+        `/organizations/${orgId}/cms/wordpress/connections/${connectionId}/pages/${pageId}`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "cms", "wordpress", "connections", connectionId, "pages"],
+      });
+    },
+  });
+}
+
+
+// ---- GTM Tracking & Conversion Pipeline (Week 3-4) ----
+
+export function useTrackingConfigs(orgId: string | undefined) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "tracking", "configurations"],
+    queryFn: () =>
+      api.get<Page<TrackingConfig>>(`/organizations/${orgId}/tracking/configurations?size=50`),
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useUpsertTrackingConfig(orgId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpsertTrackingConfigPayload) =>
+      api.put<TrackingConfig>(`/organizations/${orgId}/tracking/configurations`, body),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "tracking", "configurations"],
+      });
+    },
+  });
+}
+
+export function useDeleteTrackingConfig(orgId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (configId: string) =>
+      api.delete<void>(`/organizations/${orgId}/tracking/configurations/${configId}`),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "tracking", "configurations"],
+      });
+    },
+  });
+}
+
+export function useTrackingSnippets(orgId: string | undefined, configId: string | undefined) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "tracking", "configurations", configId, "snippets"],
+    queryFn: () =>
+      api.get<TrackingSnippets>(
+        `/organizations/${orgId}/tracking/configurations/${configId}/snippets`,
+      ),
+    enabled: Boolean(orgId && configId),
+  });
+}
+
+export function useVerifyTrackingConfig(orgId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (configId: string) =>
+      api.post<TrackingVerifyResult>(
+        `/organizations/${orgId}/tracking/configurations/${configId}/verify`,
+      ),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "tracking", "configurations"],
+      });
+    },
+  });
+}
+
+export function useConversionSummary(orgId: string | undefined, days = 30) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "conversions", "summary", days],
+    queryFn: () =>
+      api.get<ConversionSummary>(`/organizations/${orgId}/conversions/summary?days=${days}`),
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useConversionFunnel(orgId: string | undefined, days = 30) {
+  return useQuery({
+    queryKey: ["organizations", orgId, "conversions", "funnel", days],
+    queryFn: () =>
+      api.get<ConversionFunnel>(`/organizations/${orgId}/conversions/funnel?days=${days}`),
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useConversionEvents(
+  orgId: string | undefined,
+  eventType?: TrackingEventType,
+  page = 0,
+) {
+  const params = new URLSearchParams({ page: String(page), size: "25" });
+  if (eventType) params.set("eventType", eventType);
+  return useQuery({
+    queryKey: ["organizations", orgId, "conversions", "events", eventType ?? "ALL", page],
+    queryFn: () =>
+      api.get<Page<ConversionEvent>>(
+        `/organizations/${orgId}/conversions/events?${params.toString()}`,
+      ),
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useRecordServerConversion(orgId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ServerConversionEventPayload) =>
+      api.post<ConversionEvent>(`/organizations/${orgId}/conversions/events`, body),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: ["organizations", orgId, "conversions"],
+      });
+    },
   });
 }

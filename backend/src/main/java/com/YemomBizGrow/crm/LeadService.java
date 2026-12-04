@@ -25,6 +25,7 @@ import com.YemomBizGrow.organization.OrganizationStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -63,6 +64,8 @@ public class LeadService {
     private final MembershipService membershipService;
     private final StringRedisTemplate redisTemplate;
     private final SecurityControlMetrics metrics;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     public LeadService(
             LeadRepository leadRepository,
@@ -277,6 +280,11 @@ public class LeadService {
         auditService.record(actorUserId, organizationId, AuditAction.LEAD_STAGE_CHANGED,
                 "Lead", lead.getId(),
                 Map.of("from", oldStage.name(), "to", newStage.name()));
+
+        if (newStage == LeadStage.QUALIFIED && eventPublisher != null) {
+            eventPublisher.publishEvent(new LeadQualifiedEvent(
+                    organizationId, lead.getId(), lead.getCampaignId(), lead.getEstimatedValueEtb()));
+        }
 
         return LeadResponse.from(lead);
     }

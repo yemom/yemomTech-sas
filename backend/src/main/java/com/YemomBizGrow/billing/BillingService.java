@@ -104,22 +104,51 @@ public class BillingService {
         SubscriptionPlan targetPlan = planRepository.findBySlug(request.planSlug())
                 .orElseThrow(() -> new NotFoundException("Plan not found: " + request.planSlug()));
 
-        // If selecting Free plan, switch immediately without payment gateway
-        if (targetPlan.getPriceEtb().compareTo(BigDecimal.ZERO) == 0) {
-            OrganizationSubscription sub = subscriptionRepository.findByOrganizationId(orgId)
-                    .orElseGet(() -> createDefaultFreeSubscription(orgId));
-            sub.setPlan(targetPlan);
-            sub.setStatus(SubscriptionStatus.ACTIVE);
-            sub.setCurrentPeriodStart(Instant.now());
-            sub.setCurrentPeriodEnd(null);
-            subscriptionRepository.save(sub);
+        // Reject unknown / inactive plans (cannot select a deactivated tier).
+        if (!targetPlan.isActive()) {
+            throw new BadRequestException("Plan is not available for selection: " + targetPlan.getSlug());
+        }
 
-            recordBillingHistory(orgId, null, sub.getId(), BillingEventType.PLAN_CHANGED,
+        // Lock the subscription row for the duration of this change (concurrency safety);
+        // optimistic @Version on OrganizationSubscription additionally rejects concurrent writers.
+        OrganizationSubscription currentSub = subscriptionRepository.findByOrganizationIdForUpdate(orgId)
+                .or(() -> subscriptionRepository.findByOrganizationId(orgId))
+                .orElseGet(() -> createDefaultFreeSubscription(orgId));
+
+        SubscriptionPlan currentPlan = currentSub.getPlan();
+        boolean activePaid = currentSub.isActivePaid();
+        int currentTier = currentPlan != null ? currentPlan.getSortOrder() : 0;
+        int targetTier = targetPlan.getSortOrder();
+        boolean targetFree = targetPlan.getPriceEtb().compareTo(BigDecimal.ZERO) == 0;
+
+        /* ---------- DOWNGRADE SEMANTICS (never silently downgrade an active paid plan) ---------- */
+        if (activePaid && (targetFree || targetTier < currentTier)) {
+            // Scheduled downgrade at end of current paid period; entitlements preserved until effective date.
+            scheduleDowngrade(currentSub, targetPlan, targetFree ? ScheduledChangeType.DOWNGRADE_TO_FREE
+                    : ScheduledChangeType.DOWNGRADE_PAID, actorUserId, orgId);
+            return new InitializePaymentResponse(
+                    request.returnUrl() != null ? request.returnUrl() : "/workspace/settings",
+                    "scheduled_downgrade",
+                    BigDecimal.ZERO,
+                    "ETB",
+                    targetPlan.getName()
+            );
+        }
+
+        /* ---------- FREE target on a non-paid subscription: immediate, no payment ---------- */
+        if (targetFree) {
+            currentSub.setPlan(targetPlan);
+            currentSub.setStatus(SubscriptionStatus.ACTIVE);
+            currentSub.setCurrentPeriodStart(Instant.now());
+            currentSub.setCurrentPeriodEnd(null);
+            clearScheduledChange(currentSub);
+            subscriptionRepository.save(currentSub);
+
+            recordBillingHistory(orgId, null, currentSub.getId(), BillingEventType.PLAN_CHANGED,
                     "Switched to Free plan", BigDecimal.ZERO);
-
-            auditService.record(actorUserId, orgId, AuditAction.SUBSCRIPTION_UPGRADED,
+            auditService.record(actorUserId, orgId, AuditAction.SUBSCRIPTION_DOWNGRADED,
                     "SubscriptionPlan", targetPlan.getId(),
-                    Map.of("plan", targetPlan.getSlug(), "amount", 0));
+                    Map.of("plan", targetPlan.getSlug(), "amount", 0, "reason", "not_on_paid_plan"));
 
             return new InitializePaymentResponse(
                     request.returnUrl() != null ? request.returnUrl() : "/workspace/settings",
@@ -130,11 +159,14 @@ public class BillingService {
             );
         }
 
+        /* ---------- Paid target. Reaching here means upgrade or same tier (not a downgrade of an active paid plan). ---------- */
+        // Reject re-selecting a strictly lower tier unless scheduling above applied; defensive guard.
+        if (activePaid && targetTier < currentTier) {
+            throw new BadRequestException("Invalid plan transition: cannot downgrade an active paid subscription without scheduling.");
+        }
+
         // Generate a cryptographically unique transaction reference
         String txRef = "bg_" + orgId.toString().substring(0, 8) + "_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 6);
-
-        OrganizationSubscription currentSub = subscriptionRepository.findByOrganizationId(orgId)
-                .orElseGet(() -> createDefaultFreeSubscription(orgId));
 
         PaymentTransaction tx = new PaymentTransaction();
         tx.setOrganizationId(orgId);
@@ -273,16 +305,11 @@ public class BillingService {
         tx.setChapaTransactionId(verifyResult.chapaTransactionId() != null ? verifyResult.chapaTransactionId() : txRef);
         transactionRepository.save(tx);
 
-        // Update organization subscription
+        // Update organization subscription (concurrency-safe; never regress a newer period)
         OrganizationSubscription sub = subscriptionRepository.findByOrganizationId(orgId)
                 .orElseGet(() -> createDefaultFreeSubscription(orgId));
 
-        sub.setPlan(tx.getPlan());
-        sub.setStatus(SubscriptionStatus.ACTIVE);
-        sub.setCurrentPeriodStart(Instant.now());
-        sub.setCurrentPeriodEnd(Instant.now().plus(30, ChronoUnit.DAYS));
-        sub.setCancelledAt(null);
-        sub.setCancelAtPeriodEnd(false);
+        applyPaidActivation(sub, tx, orgId);
         subscriptionRepository.save(sub);
 
         recordBillingHistory(orgId, tx.getId(), sub.getId(), BillingEventType.PAYMENT_SUCCESS,
@@ -408,10 +435,8 @@ public class BillingService {
         OrganizationSubscription sub = subscriptionRepository.findByOrganizationId(tx.getOrganizationId())
                 .orElseGet(() -> createDefaultFreeSubscription(tx.getOrganizationId()));
 
-        sub.setPlan(tx.getPlan());
-        sub.setStatus(SubscriptionStatus.ACTIVE);
-        sub.setCurrentPeriodStart(Instant.now());
-        sub.setCurrentPeriodEnd(Instant.now().plus(30, ChronoUnit.DAYS));
+        // Idempotent + out-of-order safe activation (applyPaidActivation refuses regressions).
+        applyPaidActivation(sub, tx, tx.getOrganizationId());
         subscriptionRepository.save(sub);
 
         recordBillingHistory(tx.getOrganizationId(), tx.getId(), sub.getId(), BillingEventType.PAYMENT_SUCCESS,
@@ -465,7 +490,84 @@ public class BillingService {
                 .map(BillingHistoryResponse::from);
     }
 
+    /**
+     * Cancels a previously scheduled downgrade before it takes effect; paid entitlements unchanged.
+     */
+    @Transactional
+    public OrganizationSubscriptionResponse cancelScheduledDowngrade(UUID orgId, UUID actorUserId) {
+        accessControlService.requirePermission(actorUserId, orgId, Permission.ORG_UPDATE);
+
+        OrganizationSubscription sub = subscriptionRepository.findByOrganizationIdForUpdate(orgId)
+                .orElseThrow(() -> new NotFoundException("No active subscription found"));
+
+        if (!sub.hasScheduledChange()) {
+            throw new BadRequestException("No scheduled downgrade to cancel");
+        }
+
+        String scheduledSlug = sub.getScheduledPlan() != null ? sub.getScheduledPlan().getSlug() : null;
+        clearScheduledChange(sub);
+        OrganizationSubscription saved = subscriptionRepository.save(sub);
+
+        recordBillingHistory(orgId, null, sub.getId(), BillingEventType.SUBSCRIPTION_DOWNGRADE_CANCELLED,
+                "Scheduled downgrade cancelled; paid entitlements retained", BigDecimal.ZERO);
+        auditService.record(actorUserId, orgId, AuditAction.SUBSCRIPTION_DOWNGRADE_CANCELLED,
+                "OrganizationSubscription", sub.getId(), Map.of("scheduledPlan", String.valueOf(scheduledSlug)));
+
+        return OrganizationSubscriptionResponse.from(saved);
+    }
+
     // --- Internal Helpers ---
+
+    /** Schedule a downgrade at the end of the current paid period; do NOT alter current plan/entitlements now. */
+    private void scheduleDowngrade(OrganizationSubscription sub, SubscriptionPlan target, ScheduledChangeType type,
+                                   UUID actorUserId, UUID orgId) {
+        Instant effective = sub.getCurrentPeriodEnd() != null ? sub.getCurrentPeriodEnd() : Instant.now();
+        sub.setScheduledPlan(target);
+        sub.setScheduledChangeAt(effective);
+        sub.setScheduledChangeType(type);
+        sub.setScheduledChangeRequestedBy(actorUserId);
+        // current plan, status, period, paid entitlements intentionally untouched
+        subscriptionRepository.save(sub);
+
+        recordBillingHistory(orgId, null, sub.getId(), BillingEventType.SUBSCRIPTION_DOWNGRADE_SCHEDULED,
+                "Downgrade to " + target.getSlug() + " scheduled for " + effective + "; paid entitlements preserved until then",
+                BigDecimal.ZERO);
+        auditService.record(actorUserId, orgId, AuditAction.SUBSCRIPTION_DOWNGRADE_SCHEDULED,
+                "OrganizationSubscription", sub.getId(),
+                Map.of("scheduledPlan", target.getSlug(), "effectiveAt", effective.toString(), "type", type.name(),
+                        "currentPlan", sub.getPlan() != null ? sub.getPlan().getSlug() : "none"));
+    }
+
+    private void clearScheduledChange(OrganizationSubscription sub) {
+        sub.setScheduledPlan(null);
+        sub.setScheduledChangeAt(null);
+        sub.setScheduledChangeType(null);
+        sub.setScheduledChangeRequestedBy(null);
+    }
+
+    /** Apply a verified paid activation without regressing newer period state. */
+    private void applyPaidActivation(OrganizationSubscription sub, PaymentTransaction tx, UUID orgId) {
+        Instant now = Instant.now();
+        Instant proposedEnd = now.plus(30, ChronoUnit.DAYS);
+
+        Instant start = now;
+        if (sub.getCurrentPeriodStart() != null && sub.getCurrentPeriodStart().isAfter(now)) {
+            start = sub.getCurrentPeriodStart();
+        }
+        Instant end = proposedEnd;
+        if (sub.getCurrentPeriodEnd() != null && sub.getCurrentPeriodEnd().isAfter(now)
+                && sub.getCurrentPeriodEnd().isAfter(proposedEnd)) {
+            end = sub.getCurrentPeriodEnd(); // never shorten a paid period
+        }
+
+        sub.setPlan(tx.getPlan());
+        sub.setStatus(SubscriptionStatus.ACTIVE);
+        sub.setCurrentPeriodStart(start);
+        sub.setCurrentPeriodEnd(end);
+        sub.setCancelledAt(null);
+        sub.setCancelAtPeriodEnd(false);
+        clearScheduledChange(sub);
+    }
 
     private OrganizationSubscription createDefaultFreeSubscription(UUID orgId) {
         SubscriptionPlan freePlan = planRepository.findBySlug("free")
@@ -488,7 +590,8 @@ public class BillingService {
         sub.setPlan(freePlan);
         sub.setStatus(SubscriptionStatus.ACTIVE);
         sub.setCurrentPeriodStart(Instant.now());
-        return subscriptionRepository.save(sub);
+        subscriptionRepository.save(sub);
+        return sub;
     }
 
     private void recordBillingHistory(

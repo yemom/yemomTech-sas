@@ -52,7 +52,21 @@ public enum Permission {
     /** Lead CRUD (future module). */
     LEAD_MANAGE,
     /** Analytics dashboards (future module). */
-    ANALYTICS_VIEW;
+    ANALYTICS_VIEW,
+    /** View CMS connections, posts, pages, and sync logs. */
+    CMS_VIEW,
+    /** Connect/disconnect CMS and create/edit/delete drafts. */
+    CMS_MANAGE,
+    /** Publish CMS content live. */
+    CMS_PUBLISH,
+    /** View tracking configurations, event counts, and conversion dashboards. */
+    TRACKING_VIEW,
+    /** Create, update, and delete tracking configurations. */
+    TRACKING_MANAGE,
+    /** View conversion events and attribution data. */
+    CONVERSION_VIEW,
+    /** Manage conversion goals and funnel definitions. */
+    CONVERSION_MANAGE;
 
     private static final Map<Permission, Set<MembershipRole>> MATRIX = buildMatrix();
 
@@ -64,20 +78,29 @@ public enum Permission {
         m.put(MEMBER_VIEW, all);
         m.put(WEBSITE_VIEW, all);
         m.put(ANALYTICS_VIEW, all);
+        m.put(CMS_VIEW, all);
 
         Set<MembershipRole> ownerAdmin = EnumSet.of(MembershipRole.BUSINESS_OWNER, MembershipRole.BUSINESS_ADMIN);
         m.put(ORG_UPDATE, ownerAdmin);
         m.put(MEMBER_MANAGE, ownerAdmin);
         m.put(INVITE_MANAGE, ownerAdmin);
+        m.put(CMS_PUBLISH, ownerAdmin);
         m.put(ORG_DELETE, EnumSet.of(MembershipRole.BUSINESS_OWNER));
 
         Set<MembershipRole> webManagers = EnumSet.of(MembershipRole.BUSINESS_OWNER,
                 MembershipRole.BUSINESS_ADMIN, MembershipRole.MARKETING_MANAGER);
         m.put(WEBSITE_MANAGE, webManagers);
         m.put(SEO_MANAGE, webManagers);
+        m.put(CMS_MANAGE, webManagers);
 
         m.put(LEAD_MANAGE, EnumSet.of(MembershipRole.BUSINESS_OWNER, MembershipRole.BUSINESS_ADMIN,
                 MembershipRole.SALES_MANAGER, MembershipRole.SALES_AGENT));
+
+        // Tracking: all roles can view, managers can configure
+        m.put(TRACKING_VIEW, all);
+        m.put(CONVERSION_VIEW, all);
+        m.put(TRACKING_MANAGE, webManagers);
+        m.put(CONVERSION_MANAGE, webManagers);
 
         return Map.copyOf(m);
     }

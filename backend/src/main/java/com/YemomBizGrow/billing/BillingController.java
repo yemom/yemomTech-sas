@@ -94,6 +94,17 @@ public class BillingController {
     }
 
     /**
+     * Cancels a previously scheduled downgrade before it takes effect.
+     */
+    @PostMapping("/organizations/{orgId}/billing/cancel-scheduled-downgrade")
+    public ResponseEntity<OrganizationSubscriptionResponse> cancelScheduledDowngrade(
+            @PathVariable UUID orgId
+    ) {
+        UUID actorUserId = CurrentUser.require().id();
+        return ResponseEntity.ok(billingService.cancelScheduledDowngrade(orgId, actorUserId));
+    }
+
+    /**
      * Lists paginated payment transactions for an organization.
      */
     @GetMapping("/organizations/{orgId}/billing/transactions")

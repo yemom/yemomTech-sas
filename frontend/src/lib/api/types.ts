@@ -722,3 +722,276 @@ export interface BillingHistory {
   amountEtb: number | null;
   createdAt: string;
 }
+
+
+/* ---------------------------------- CMS / WordPress ---------------------------------- */
+
+export type CmsProvider = "WORDPRESS";
+
+export type CmsConnectionStatus =
+  | "CONNECTED"
+  | "INVALID_CREDENTIALS"
+  | "UNREACHABLE"
+  | "DISCONNECTED"
+  | "ERROR";
+
+export type WordPressContentStatus = "draft" | "pending" | "publish" | "private";
+
+export type CmsSyncOperation =
+  | "VALIDATE_CONNECTION"
+  | "CONNECT"
+  | "DISCONNECT"
+  | "LIST_POSTS"
+  | "GET_POST"
+  | "CREATE_POST"
+  | "UPDATE_POST"
+  | "PUBLISH_POST"
+  | "DELETE_POST"
+  | "LIST_PAGES"
+  | "GET_PAGE"
+  | "CREATE_PAGE"
+  | "UPDATE_PAGE"
+  | "PUBLISH_PAGE"
+  | "DELETE_PAGE"
+  | "SYNC";
+
+export interface WordPressConnection {
+  id: string;
+  organizationId: string;
+  websiteId: string | null;
+  provider: CmsProvider;
+  siteUrl: string;
+  siteName: string;
+  username: string;
+  connectionStatus: CmsConnectionStatus;
+  remoteUserId: number | null;
+  remoteUserName: string | null;
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  lastValidatedAt: string | null;
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WordPressConnectionRequest {
+  websiteId?: string | null;
+  siteUrl: string;
+  username: string;
+  applicationPassword: string;
+}
+
+export interface WordPressPost {
+  id: number;
+  date: string | null;
+  modified: string | null;
+  slug: string | null;
+  status: string;
+  link: string | null;
+  previewUrl: string | null;
+  titleRaw: string | null;
+  titleRendered: string | null;
+  contentRaw: string | null;
+  contentRendered: string | null;
+  excerptRaw: string | null;
+  excerptRendered: string | null;
+  rawEditable: boolean;
+  author: number | null;
+  featuredMedia: number | null;
+  categories: number[];
+  tags: number[];
+}
+
+export interface WordPressPage {
+  id: number;
+  date: string | null;
+  modified: string | null;
+  slug: string | null;
+  status: string;
+  link: string | null;
+  previewUrl: string | null;
+  titleRaw: string | null;
+  titleRendered: string | null;
+  contentRaw: string | null;
+  contentRendered: string | null;
+  excerptRaw: string | null;
+  excerptRendered: string | null;
+  rawEditable: boolean;
+  author: number | null;
+  featuredMedia: number | null;
+  parent: number | null;
+  template: string | null;
+}
+
+export interface WordPressContentPage<T> {
+  items: T[];
+  page: number;
+  perPage: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+export interface WordPressContentPayload {
+  title: string;
+  content: string;
+  slug?: string;
+  excerpt?: string;
+  status?: WordPressContentStatus;
+  parent?: number;
+  template?: string;
+  categories?: number[];
+  tags?: number[];
+}
+
+export interface CmsSyncLog {
+  id: string;
+  connectionId: string;
+  operation: CmsSyncOperation;
+  resourceType: "CONNECTION" | "POST" | "PAGE";
+  remoteResourceId: string | null;
+  status: "SUCCESS" | "FAILURE";
+  errorCode: string | null;
+  sanitizedErrorMessage: string | null;
+  executedAt: string;
+  executedBy: string | null;
+}
+
+export interface WordPressSyncSummary {
+  connectionId: string;
+  connectionStatus: CmsConnectionStatus;
+  totalPosts: number;
+  totalPages: number;
+  syncedAt: string;
+}
+
+
+// ---- GTM Tracking & Conversion Pipeline (Week 3-4) ----
+
+export type TrackingProvider = "GOOGLE_TAG_MANAGER";
+export type InstallationStatus = "PENDING" | "INSTALLED" | "VERIFIED" | "FAILED";
+export type TrackingEventType =
+  | "FORM_SUBMIT"
+  | "PHONE_CLICK"
+  | "WHATSAPP_CLICK"
+  | "SIGNUP"
+  | "PURCHASE"
+  | "QUALIFIED_LEAD"
+  | "PAGE_VIEW"
+  | "CUSTOM";
+
+export interface TrackingConfig {
+  id: string;
+  organizationId: string;
+  websiteId: string | null;
+  websiteName: string | null;
+  websiteDomain: string | null;
+  provider: TrackingProvider;
+  containerId: string;
+  environmentId: string | null;
+  hasAuthToken: boolean;
+  installationStatus: InstallationStatus;
+  consentRequired: boolean;
+  consentConfiguration: Record<string, boolean> | null;
+  enabled: boolean;
+  lastValidatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertTrackingConfigPayload {
+  websiteId?: string | null;
+  containerId: string;
+  environmentId?: string | null;
+  authToken?: string | null;
+  consentRequired?: boolean;
+  consentConfiguration?: Record<string, boolean>;
+  enabled?: boolean;
+}
+
+export interface TrackingSnippets {
+  configurationId: string;
+  containerId: string;
+  environmentId: string | null;
+  consentRequired: boolean;
+  consentConfiguration: Record<string, boolean> | null;
+  headSnippet: string;
+  bodySnippet: string;
+  dataLayerInitSnippet: string;
+}
+
+export interface TrackingVerifyResult {
+  configurationId: string;
+  installationStatus: InstallationStatus;
+  containerIdDetected: boolean;
+  dataLayerDetected: boolean;
+  checkedUrl: string;
+  message: string;
+  verifiedAt: string;
+}
+
+export interface ConversionEvent {
+  id: string;
+  eventId: string;
+  organizationId: string;
+  websiteId: string | null;
+  eventType: TrackingEventType;
+  eventName: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  referrer: string | null;
+  landingPage: string | null;
+  valueEtb: number | null;
+  currency: string | null;
+  leadId: string | null;
+  campaignId: string | null;
+  clientId: string | null;
+  sessionId: string | null;
+  receivedAt: string;
+}
+
+export interface ConversionSummary {
+  totalEvents: number;
+  totalConversions: number;
+  formSubmits: number;
+  phoneClicks: number;
+  whatsappClicks: number;
+  signups: number;
+  purchases: number;
+  qualifiedLeads: number;
+  totalConversionValueEtb: number;
+  byEventType: { eventType: TrackingEventType; count: number }[];
+  byCampaign: {
+    campaignId: string;
+    campaignName: string;
+    utmCampaign: string | null;
+    conversionsCount: number;
+    totalValueEtb: number;
+  }[];
+}
+
+export interface ConversionFunnel {
+  days: number;
+  stages: {
+    stage: string;
+    count: number;
+    conversionRateFromPrevious: number;
+  }[];
+}
+
+export interface ServerConversionEventPayload {
+  eventId: string;
+  websiteId?: string | null;
+  eventType: TrackingEventType;
+  eventName?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  valueEtb?: number;
+  currency?: string;
+  leadId?: string | null;
+  campaignId?: string | null;
+  clientId?: string;
+  sessionId?: string;
+  metadata?: Record<string, unknown>;
+}

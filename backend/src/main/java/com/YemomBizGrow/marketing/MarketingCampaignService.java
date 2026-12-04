@@ -71,7 +71,7 @@ public class MarketingCampaignService {
 
         MarketingCampaign saved = campaignRepository.save(campaign);
 
-        auditService.record(organizationId, actorUserId, AuditAction.CAMPAIGN_CREATED, "MarketingCampaign", saved.getId(),
+        auditService.record(actorUserId, organizationId, AuditAction.CAMPAIGN_CREATED, "MarketingCampaign", saved.getId(),
                 Map.of("name", saved.getName(), "channel", saved.getChannel().name()));
 
         log.info("Campaign '{}' ({}) created for organization {}", saved.getName(), saved.getId(), organizationId);
@@ -129,7 +129,7 @@ public class MarketingCampaignService {
         }
 
         MarketingCampaign saved = campaignRepository.save(campaign);
-        auditService.record(organizationId, actorUserId, AuditAction.CAMPAIGN_UPDATED, "MarketingCampaign", saved.getId(),
+        auditService.record(actorUserId, organizationId, AuditAction.CAMPAIGN_UPDATED, "MarketingCampaign", saved.getId(),
                 Map.of("status", saved.getStatus().name()));
 
         return toResponseWithAttribution(saved);
@@ -165,7 +165,7 @@ public class MarketingCampaignService {
                 .orElseThrow(() -> new NotFoundException("Campaign not found with ID: " + campaignId));
 
         campaignRepository.delete(campaign);
-        auditService.record(organizationId, actorUserId, AuditAction.CAMPAIGN_DELETED, "MarketingCampaign", campaignId,
+        auditService.record(actorUserId, organizationId, AuditAction.CAMPAIGN_DELETED, "MarketingCampaign", campaignId,
                 Map.of("name", campaign.getName()));
 
         log.info("Campaign '{}' deleted for org {}", campaignId, organizationId);

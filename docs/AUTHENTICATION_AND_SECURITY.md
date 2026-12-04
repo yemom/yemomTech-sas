@@ -138,11 +138,18 @@ purely to echo it — it is useless without the HttpOnly cookie.
 
 ## 10. SSRF & injection posture
 
-- **No outbound requests are made by the backend** — there is no URL
-  fetching, no webhooks, no avatar download. The classic SSRF class is
-  structurally absent for this slice (see `WebsiteUrlNormalizer` docs).
-  If a crawler is ever added it must re-run normalization **plus**
-  DNS resolution and private-IP blocking before connecting.
+- **Outbound requests are made only to purpose-bound, validated targets.**
+  User-supplied URLs are never fetched on registration (`WebsiteUrlNormalizer`
+  normalizes/stores only). The **SEO crawler** (`SsrfProtectionService` +
+  `SafeHttpClient`) re-runs normalization, resolves DNS and rejects
+  private/loopback/link-local/reserved and IPv4-embedded-IPv6 targets at
+  connect time, allows only http/https, caps response size and time.
+  Beyond crawling, the backend makes server-side calls only to **known
+  third-party endpoints**, never to user-controlled hosts: Google OAuth/APIs,
+  Chapa, SMTP, an OpenAI-compatible AI base URL (operator-configured), and —
+  on this branch — a customer's WordPress REST API, which is independently
+  SSRF-guarded (`WordPressUrlValidator`, HTTPS required in production,
+  private/loopback blocked, response-size cap). See ADR-0005.
 - All queries go through JPA/parameter binding — no string-concatenated SQL.
 - JSON body validation via Jakarta Bean Validation on every request DTO;
   service layer re-checks state (uniqueness, ownership) inside transactions.
@@ -161,9 +168,16 @@ purely to echo it — it is useless without the HttpOnly cookie.
 
 1. **Redis throttle fail-open** — accepted for availability; revisit with a
    circuit-breaker + exponential backoff before large-scale launch.
-2. **No e-mail verification / password reset yet** — `email_verified`
-   column and `PENDING_VERIFICATION` status exist but no mail is sent;
-   invitations are the only e-mail flow (dev mode logs the token).
+2. **E-mail delivery depends on SMTP configuration** — registration e-mail
+   verification, password reset and invitation e-mail flows ARE implemented
+   (expiring, single-use, SHA-256-hashed tokens; see `UserTokenService`) and
+   are dispatched via `DefaultEmailDelivery`. But real delivery requires
+   `SPRING_MAIL_HOST`/`MAIL_*`; when SMTP is unconfigured or dispatch fails,
+   delivery is logged as simulated/failed rather than verified — **live
+   delivery is not proven in-repo** (see `infrastructure/scripts/verify-providers.mjs`
+   and docs/DEPLOYMENT.md). There is **no automatic retry** on SMTP failure.
+   (Earlier revisions of this document said "no e-mail verification /
+   password reset yet"; that is no longer accurate.)
 3. **No IP binding on refresh tokens** — deliberate (privacy, mobile
    networks); reuse detection is the compensating control.
 4. **Single-region single backend** — no token revocation list beyond the

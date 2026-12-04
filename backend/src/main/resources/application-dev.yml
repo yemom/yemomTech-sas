@@ -28,6 +28,10 @@ app:
       # Raw invitation tokens are returned to the developer in dev so the
       # invite flow is testable without SMTP. Production must never do this.
       expose-dev-token: true
+  cms:
+    wordpress:
+      require-https: ${WORDPRESS_REQUIRE_HTTPS:false}
+      allow-loopback-for-test: ${WORDPRESS_ALLOW_LOOPBACK_FOR_TEST:false}
 
 management:
   endpoints:
