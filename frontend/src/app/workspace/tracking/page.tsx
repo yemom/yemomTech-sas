@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { WorkspaceShell } from "@/components/workspace-shell";
+
 import {
   Badge,
   Button,
@@ -122,7 +122,7 @@ export default function TrackingPage() {
   };
 
   return (
-    <WorkspaceShell>
+    <>
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
           Google Tag Manager &amp; Tracking
@@ -400,6 +400,6 @@ export default function TrackingPage() {
           )}
         </div>
       </div>
-    </WorkspaceShell>
+    </>
   );
 }

@@ -196,12 +196,12 @@ public class ChapaClient {
             }
 
             log.warn("Chapa verify returned HTTP {}: {}", response.statusCode(), response.body());
-            return new ChapaVerifyResult(false, "failed", txRef, null, null, null, "Verification failed with status " + response.statusCode());
+            return new ChapaVerifyResult(false, response.statusCode() >= 500 ? "transient" : "failed", txRef, null, null, null, "Verification failed with status " + response.statusCode(), response.statusCode() >= 500);
 
         } catch (IOException | InterruptedException e) {
             log.error("Chapa verify exception for txRef: {}", txRef, e);
             Thread.currentThread().interrupt();
-            return new ChapaVerifyResult(false, "error", txRef, null, null, null, "Verification exception: " + e.getMessage());
+            return new ChapaVerifyResult(false, "transient", txRef, null, null, null, "Verification exception: " + e.getMessage(), true);
         }
     }
 
@@ -242,5 +242,10 @@ public class ChapaClient {
     }
 
     public record ChapaInitializeResult(boolean success, String checkoutUrl, String txRef, String message) {}
-    public record ChapaVerifyResult(boolean success, String status, String txRef, String chapaTransactionId, BigDecimal amount, String currency, String message) {}
+    public record ChapaVerifyResult(boolean success, String status, String txRef, String chapaTransactionId, BigDecimal amount, String currency, String message, boolean transientFailure) {
+        /** Backwards-compatible 7-arg constructor: transientFailure=false. */
+        public ChapaVerifyResult(boolean success, String status, String txRef, String chapaTransactionId, BigDecimal amount, String currency, String message) {
+            this(success, status, txRef, chapaTransactionId, amount, currency, message, false);
+        }
+    }
 }

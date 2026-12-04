@@ -87,4 +87,17 @@ public class PaymentTransaction extends TimestampedEntity {
 
     @Column(name = "idempotency_key", nullable = false, unique = true, length = 255)
     private String idempotencyKey;
+
+    /** Bounded retry / reconciliation tracking (provider-temporary failures). */
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount = 0;
+
+    @Column(name = "last_provider_status", length = 64)
+    private String lastProviderStatus;
+
+    @Column(name = "last_reconciliation_at")
+    private Instant lastReconciliationAt;
+
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
 }

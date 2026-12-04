@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { WorkspaceShell } from "@/components/workspace-shell";
+
 import {
   Badge,
   Button,
@@ -84,7 +84,7 @@ export default function ConversionsPage() {
   };
 
   return (
-    <WorkspaceShell>
+    <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -405,6 +405,6 @@ export default function ConversionsPage() {
           )}
         </Card>
       </div>
-    </WorkspaceShell>
+    </>
   );
 }
