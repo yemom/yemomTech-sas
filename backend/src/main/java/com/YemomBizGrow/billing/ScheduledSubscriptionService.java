@@ -62,8 +62,7 @@ public class ScheduledSubscriptionService {
             java.util.UUID requestedBy = sub.getScheduledChangeRequestedBy();
             String from = sub.getPlan() != null ? sub.getPlan().getSlug() : "none";
 
-            sub.setPlan(target);
-            // clear any paid period; scheduled downgrade takes effect now
+            // clear scheduled change
             sub.setScheduledPlan(null);
             sub.setScheduledChangeAt(null);
             sub.setScheduledChangeType(null);
@@ -71,23 +70,36 @@ public class ScheduledSubscriptionService {
             sub.setCancelAtPeriodEnd(false);
             sub.setCancelledAt(null);
             if (target.getPriceEtb().compareTo(BigDecimal.ZERO) == 0) {
+                // Downgrade to Free: no payment; apply immediately, paid period ends.
+                sub.setPlan(target);
                 sub.setCurrentPeriodEnd(null); // Free has no paid period
                 sub.setStatus(SubscriptionStatus.ACTIVE);
             } else {
-                // lower paid tier for the next period
-                sub.setCurrentPeriodStart(now);
-                sub.setCurrentPeriodEnd(now.plus(java.time.Duration.ofDays(30)));
-                sub.setStatus(SubscriptionStatus.ACTIVE);
+                // Scheduled downgrade to ANOTHER PAID plan: do NOT grant an
+                // unpaid paid period. Current paid period has ended; require a
+                // verified Chapa payment before granting the next paid period.
+                // Keep current (now expired) plan; target applied only after
+                // verified payment. NOT ACTIVE-paid until verified renewal.
+                sub.setStatus(SubscriptionStatus.PAST_DUE);
+                sub.setCurrentPeriodEnd(now);
+                // do NOT set plan=target; do NOT create a 30-day paid period.
+                record(sub, BillingEventType.SUBSCRIPTION_DOWNGRADE_PENDING_PAYMENT,
+                        "Scheduled paid downgrade to " + target.getSlug() + " requires verified payment before next paid period; no unpaid paid period granted");
+                auditService.record(requestedBy, sub.getOrganizationId(), AuditAction.SUBSCRIPTION_DOWNGRADE_PENDING_PAYMENT,
+                        "OrganizationSubscription", sub.getId(), Map.of("scheduledTarget", target.getSlug(), "from", from));
             }
             subscriptionRepository.save(sub);
 
-            boolean downgrade = type == ScheduledChangeType.DOWNGRADE_PAID || type == ScheduledChangeType.DOWNGRADE_TO_FREE;
-            record(sub, downgrade ? BillingEventType.SUBSCRIPTION_DOWNGRADED : BillingEventType.SUBSCRIPTION_CHANGE_APPLIED,
-                    "Scheduled change applied: " + from + " -> " + target.getSlug());
-            record(sub, BillingEventType.SUBSCRIPTION_CHANGE_APPLIED, "Scheduled change applied at " + now);
-            auditService.record(requestedBy, sub.getOrganizationId(),
-                    downgrade ? AuditAction.SUBSCRIPTION_DOWNGRADED : AuditAction.SUBSCRIPTION_CHANGE_APPLIED,
-                    "OrganizationSubscription", sub.getId(), Map.of("from", from, "to", target.getSlug()));
+            boolean paidTargetPendingPayment = target.getPriceEtb().signum() > 0;
+            if (!paidTargetPendingPayment) {
+                // Free downgrade actually applied
+                record(sub, BillingEventType.SUBSCRIPTION_DOWNGRADED, "Scheduled change applied: " + from + " -> " + target.getSlug());
+                record(sub, BillingEventType.SUBSCRIPTION_CHANGE_APPLIED, "Scheduled change applied at " + now);
+                auditService.record(requestedBy, sub.getOrganizationId(), AuditAction.SUBSCRIPTION_DOWNGRADED,
+                        "OrganizationSubscription", sub.getId(), Map.of("from", from, "to", target.getSlug()));
+            } else {
+                record(sub, BillingEventType.SUBSCRIPTION_CHANGE_APPLIED, "Scheduled paid downgrade pending verified payment at " + now);
+            }
             applied++;
         }
 
@@ -101,7 +113,7 @@ public class ScheduledSubscriptionService {
             if (sub.hasScheduledChange()) {
                 continue;
             }
-            if (!sub.isActivePaid() && sub.getStatus() != SubscriptionStatus.PAST_DUE) {
+            if (!sub.isPaidPlan() && sub.getStatus() != SubscriptionStatus.PAST_DUE) {
                 continue;
             }
 

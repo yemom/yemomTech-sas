@@ -64,13 +64,13 @@ function check(label, condition) {
 
 // 2. The same advisory with a valid exception must not block.
 {
-  const r = writeReport("high-accepted.json", report(1001, "high"));
-  const { code } = run(["--scope=prod", "--severity=high", `--report=${r}`]);
-  // 1001 is not in the exceptions file, so this blocks; use a real exception id.
-  // The exceptions file contains 1096522.
-  const accepted = writeReport("high-excepted.json", report(1096522, "high"));
+  // 1001 is not in the (now empty) exceptions file, so this blocks.
+  // Use an explicit temporary exceptions file with a valid dated exception.
+  const exceptionsPath = join(dir, "exceptions.json");
+  writeFileSync(exceptionsPath, JSON.stringify({ "1001": { reason: "No fixed version; no runtime impact (test).", expires: "2999-12-31" } }));
+  const accepted = writeReport("high-excepted.json", report(1001, "high"));
   const { code: code2, output: output2 } = run([
-    "--scope=prod", "--severity=high", `--report=${accepted}`,
+    "--scope=prod", "--severity=high", `--report=${accepted}`, `--exceptions=${exceptionsPath}`,
   ]);
   check(
     "an excepted advisory with a valid expiry does not block",

@@ -53,7 +53,7 @@ class ScheduledSubscriptionServiceTest {
     }
 
     @Test
-    @DisplayName("due scheduled downgrade is applied at effective date; paid entitlements were preserved until now")
+    @DisplayName("scheduled downgrade to ANOTHER PAID plan does NOT grant an unpaid paid period; requires verified payment")
     void dueScheduledDowngradeApplied() {
         Instant now = Instant.now();
         OrganizationSubscription sub = new OrganizationSubscription();
@@ -73,7 +73,8 @@ class ScheduledSubscriptionServiceTest {
         int applied = service.applyDueScheduledChanges(now);
 
         assertThat(applied).isEqualTo(1);
-        assertThat(sub.getPlan()).isSameAs(starter);
+        assertThat(sub.getPlan()).isSameAs(pro); // target NOT applied without verified payment
+        assertThat(sub.getStatus()).isEqualTo(SubscriptionStatus.PAST_DUE);
         assertThat(sub.hasScheduledChange()).isFalse();
     }
 

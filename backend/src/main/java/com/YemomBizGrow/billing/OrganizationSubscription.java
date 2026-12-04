@@ -77,12 +77,25 @@ public class OrganizationSubscription extends TimestampedEntity {
     @Column(name = "version", nullable = false)
     private long version = 0L;
 
-    /** True while a paid plan is active and paid entitlements must be preserved. */
+    /** Paid plan (price &gt; 0), regardless of period. */
+    public boolean isPaidPlan() {
+        return plan != null && plan.getPriceEtb() != null && plan.getPriceEtb().signum() > 0;
+    }
+
+    /**
+     * True while a paid plan is active AND the paid period has not ended.
+     * A subscription whose {@code currentPeriodEnd} has passed is NOT
+     * paid-active merely because its status field still says ACTIVE.
+     */
     public boolean isActivePaid() {
-        return (status == SubscriptionStatus.ACTIVE || status == SubscriptionStatus.TRIALING)
-                && plan != null
-                && plan.getPriceEtb() != null
-                && plan.getPriceEtb().signum() > 0;
+        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.TRIALING) {
+            return false;
+        }
+        if (!isPaidPlan()) {
+            return false;
+        }
+        // null end = open-ended (e.g. no renewal date); still paid-active.
+        return currentPeriodEnd == null || !currentPeriodEnd.isBefore(Instant.now());
     }
 
     public boolean hasScheduledChange() {

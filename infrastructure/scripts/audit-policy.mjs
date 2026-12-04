@@ -33,7 +33,7 @@ const FRONTEND_DIR = join(REPO_ROOT, "frontend");
 const EXCEPTIONS_FILE = join(REPO_ROOT, ".github", "dependency-exceptions.json");
 
 function parseArgs(argv) {
-  const options = { scope: "prod", severity: "high", report: null };
+  const options = { scope: "prod", severity: "high", report: null, exceptions: null };
   for (const arg of argv) {
     const match = /^--(\w+)=(.+)$/.exec(arg);
     if (match) options[match[1]] = match[2];
@@ -54,15 +54,15 @@ function thresholdFor(scope, severity) {
   return SEVERITY_RANK[severity] ?? SEVERITY_RANK.high;
 }
 
-function loadExceptions() {
+function loadExceptions(exceptionsFile = EXCEPTIONS_FILE) {
   try {
-    const parsed = JSON.parse(readFileSync(EXCEPTIONS_FILE, "utf-8"));
+    const parsed = JSON.parse(readFileSync(exceptionsFile, "utf-8"));
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch (error) {
     if (error.code === "ENOENT") {
       return {};
     }
-    throw new Error(`Could not read ${EXCEPTIONS_FILE}: ${error.message}`);
+    throw new Error(`Could not read ${exceptionsFile}: ${error.message}`);
   }
 }
 
@@ -78,7 +78,7 @@ function npmCommand() {
   return [process.platform === "win32" ? "npm.cmd" : "npm"];
 }
 
-const exceptions = loadExceptions();
+const exceptions = loadExceptions(options.exceptions || EXCEPTIONS_FILE);
 const threshold = thresholdFor(options.scope, options.severity);
 
 console.log(
