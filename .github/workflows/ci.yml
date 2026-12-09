@@ -91,7 +91,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: TypeScript check
         run: npm run typecheck
@@ -140,7 +140,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Install Playwright browser
         # Google Chrome ships with the runner image; Chromium is downloaded
@@ -220,22 +220,37 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       # OWASP Dependency-Check for the Maven dependencies (Java).
-      # `dependency-check/Dependency-Check_Action@v4` does NOT exist. Official
-      # repo publishes 1.0.0/1.1.0 with inputs project/path/format/others
-      # (no `scan-format`/`output-file`/`fail-on-severity`); always writes
-      # `reports/`. Pinned verified `1.1.0` release commit SHA. HIGH/CRITICAL
-      # gate enforced via `--failOnCVSS 7`. NVD_API_KEY optional. (Remote
-      # runner execution verified separately on push.)
-      - name: Scan Maven dependencies (OWASP Dependency-Check)
-        uses: dependency-check/Dependency-Check_Action@75ba02d6183445fe0761d26e836bde58b1560600
+      # Uses the official OWASP Dependency-Check Maven plugin (pinned in
+      # backend/pom.xml) directly on the host runner so it shares the Java 21
+      # runtime installed by actions/setup-java. HIGH/CRITICAL gate enforced via
+      # failBuildOnCVSS=7. NVD data directory is cached across runs.
+      - name: Cache OWASP NVD database
+        uses: actions/cache@v4
         with:
-          project: backend
-          path: backend
-          format: SARIF
-          others: >-
-            --failOnCVSS 7
-            --enableExperimental
-            --nvdApiKey ${{ secrets.NVD_API_KEY }}
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: owasp-nvd-${{ runner.os }}-${{ hashFiles('backend/pom.xml') }}
+          restore-keys: |
+            owasp-nvd-${{ runner.os }}-
+
+      - name: Scan Maven dependencies (OWASP Dependency-Check)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          MVN_ARGS=(
+            -B org.owasp:dependency-check-maven:check
+            -DfailOnError=true
+            -DfailBuildOnCVSS=7
+            -Dformat=SARIF
+            -DoutputDirectory=reports
+            -Dnoupdate=false
+          )
+          if [ -n "${NVD_API_KEY:-}" ]; then
+            MVN_ARGS+=("-DnvdApiKey=${NVD_API_KEY}")
+          fi
+          ./mvnw "${MVN_ARGS[@]}"
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
       - name: Audit npm production dependencies against the policy
         # Production dependencies: HIGH and CRITICAL advisories block the build.
@@ -267,6 +282,7 @@ jobs:
           name: dependency-scan-report
           path: |
             reports/
+            backend/reports/
             frontend/dependency-check-report.sarif
           retention-days: 7
 

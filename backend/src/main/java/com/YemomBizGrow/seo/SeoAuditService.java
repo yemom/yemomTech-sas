@@ -17,6 +17,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Map;
@@ -80,7 +82,23 @@ public class SeoAuditService {
                 "SeoAudit", audit.getId(),
                 Map.of("websiteId", websiteId, "websiteUrl", website.getUrl()));
 
-        auditRunner.executeAuditAsync(audit.getId(), website.getUrl());
+        // Do NOT invoke the async worker before the initiating transaction commits
+        // (the worker could otherwise read a not-yet-committed / absent row, or
+        // run while the whole request still rolls back). Fire only after commit;
+        // if no transaction is active, fire immediately. This removes the race.
+        UUID auditId = audit.getId();
+        String websiteUrl = website.getUrl();
+        Runnable dispatch = () -> auditRunner.executeAuditAsync(auditId, websiteUrl);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+        } else {
+            dispatch.run();
+        }
 
         return SeoAuditResponse.from(audit);
     }

@@ -5,8 +5,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import javax.net.ssl.HostnameVerifier;
-import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -120,14 +118,14 @@ public class SafeHttpClient {
                     SSLSocketFactory sslFactory = (SSLSocketFactory) SSLSocketFactory.getDefault();
                     SSLSocket sslSocket = (SSLSocket) sslFactory.createSocket(rawSocket, host, port, true);
                     SSLParameters params = sslSocket.getSSLParameters();
-                    params.setServerNames(List.of(new SNIHostName(host)));
+                    configureTlsParameters(params, host);
                     sslSocket.setSSLParameters(params);
+                    // The HTTPS endpoint-identification algorithm verifies the
+                    // certificate hostname during the handshake. Calling
+                    // HttpsURLConnection's default HostnameVerifier directly
+                    // (the previous approach) rejects valid certificates, so
+                    // every real HTTPS site failed to crawl.
                     sslSocket.startHandshake();
-
-                    HostnameVerifier verifier = HttpsURLConnection.getDefaultHostnameVerifier();
-                    if (!verifier.verify(host, sslSocket.getSession())) {
-                        throw new javax.net.ssl.SSLPeerUnverifiedException("Certificate hostname verification failed for " + host);
-                    }
                     activeSocket = sslSocket;
                 }
 
@@ -235,6 +233,17 @@ public class SafeHttpClient {
 
         long elapsed = Duration.between(startTime, Instant.now()).toMillis();
         return new SafeFetchResult(targetUri, currentUri, 310, "text/plain", "Too many redirects", elapsed, redirectChain, false);
+    }
+
+    /**
+     * TLS hardening applied before the handshake: SNI identifies the real host
+     * while the TCP connection stays pinned to the validated IP, and the HTTPS
+     * endpoint-identification algorithm performs RFC 2818 hostname
+     * verification as part of the handshake.
+     */
+    public static void configureTlsParameters(SSLParameters params, String host) {
+        params.setServerNames(List.of(new SNIHostName(host)));
+        params.setEndpointIdentificationAlgorithm("HTTPS");
     }
 
     private String readLine(InputStream in) throws IOException {

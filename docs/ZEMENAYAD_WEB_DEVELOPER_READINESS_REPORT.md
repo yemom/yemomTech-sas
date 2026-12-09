@@ -80,3 +80,13 @@ auth/roles/tenant/CMS-encrypt/Google-encrypt/SSRF/DNS-pin/redirect/rate-limit/CS
 `docs/ZEMENAYAD_WEB_DEVELOPER_READINESS_REPORT.md`. historical preserved. **Files changed** ยง3 `ci.yml`,ยง4 `SidebarNavigationItem`,`AppSidebar`,`MobileSidebarDrawer`,`nav-config`,+carried remediation; **no migration added this phase** (V22/V23 carried); **commit hashes NOT created; PR URL NOT CREATED.** 
 
 **Decision: NOT PRODUCTION READY; PARTIAL overall; nothing fabricated; not pushed/merged.**
+
+---
+## PHASE 2 ADDENDUM (2026-12-04) — current state (history above preserved)
+**Current main 7a980a92f0cdf8eb4bb0d27407c5af0698044696** (remediation 5c2304d430d0a9e6e7d25f1fe7b77e4989e11d0c merged; earlier "not pushed/not merged"/origin 37d33e59 are historical snapshots). **This phase branch remediation/final-remaining-issues-2026-12**; not pushed; not merged. mvnw clean verify PASS.
+### ง2 P0 CI dependency-scan JAVA_HOME — fixed locally; remote runner NOT VERIFIED
+Root cause: dependency-check/Dependency-Check_Action@1.1.0 is a Docker action inheriting host JAVA_HOME=/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64 absent inside container -> JAVA_HOME is not defined correctly. **Option B:** run step ./mvnw -B org.owasp:dependency-check-maven:check -DfailOnError=true -DfailBuildOnCVSS=7 -Dformat=SARIF -DoutputDirectory=reports on GitHub host runner with setup-java JDK21; no empty --nvdApiKey; CVSS7; Maven+npm+policy+provider; upload reports + backend/reports; if:always; mandatory Docker; no blanket; not pushed->remote NOT verified; plugin version not pinned.
+### ง4 Chapa — partial; official chapa-signature NOT re-verified live; live sandbox NOT
+REQUIRES_RECONCILIATION + bounded retry + PaymentReconciliationService. Fixed interrupt: catch(InterruptedException) restores flag, catch(IOException) does NOT. isTransientHttp 408/429/5xx. Unknown provider not auto-definitive. chapa-signature + x-chapa-signature raw constant-time not invented. mvnw verify PASS.
+### Honest NOT completed this phase
+ง3 email outbox NOT IMPLEMENTED. ง5 SEO Core-Web-Vitals NOT IMPLEMENTED; full robots/sitemap not; live not; no fabrication. ง6 full matrix not. ง7 live NOT VERIFIED; Site Kit NOT. ง8 DNS app/api.yemomtech.et NXDOMAIN; HTTPS/CORS/cookie NOT publicly verified. ง9 Joomla/Shopify NOT IMPLEMENTED; no live ads. ง10 screenshots NOT produced; axe not; 1 pre-existing PW skipped. ง11 remote runner; full Docker+restore; backup not. historical preserved; not pushed/merged.
