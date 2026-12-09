@@ -4,6 +4,7 @@ import com.YemomBizGrow.ai.dto.PublicChatMessageRequest;
 import com.YemomBizGrow.ai.dto.PublicChatMessageResponse;
 import com.YemomBizGrow.common.security.ClientIpResolver;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@SecurityRequirements({})
 @RequestMapping("/api/v1/public/chat")
 @Tag(name = "Public Chatbot", description = "Public website widget chatbot endpoint")
 public class PublicChatbotController {

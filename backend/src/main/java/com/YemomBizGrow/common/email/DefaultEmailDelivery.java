@@ -1,24 +1,23 @@
 package com.YemomBizGrow.common.email;
 
 import com.YemomBizGrow.common.config.AppProperties;
+import com.YemomBizGrow.common.util.TokenHasher;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 /**
- * Real transactional email delivery service supporting JavaMailSender / SMTP.
- *
- * <p>When an SMTP host is configured (via {@code SPRING_MAIL_HOST}), emails are dispatched
- * as multi-part HTML + plain text with YemomBizGrow branding.
- * When SMTP credentials are omitted (e.g. in development or testing), it logs safely
- * or exposes the token only if {@code expose-dev-token} is explicitly configured.</p>
+ * Real transactional email delivery service supporting durable outbox persistence
+ * and JavaMailSender / SMTP dispatch.
  */
 @Component
 public class DefaultEmailDelivery implements EmailDelivery {
@@ -29,16 +28,28 @@ public class DefaultEmailDelivery implements EmailDelivery {
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final String mailHost;
     private final String fromAddress;
+    private final EmailOutboxService outboxService;
 
     public DefaultEmailDelivery(
             AppProperties properties,
             ObjectProvider<JavaMailSender> mailSenderProvider,
             @Value("${spring.mail.host:}") String mailHost,
             @Value("${app.mail.from-address:no-reply@yemombizgrow.com}") String fromAddress) {
+        this(properties, mailSenderProvider, mailHost, fromAddress, null);
+    }
+
+    @Autowired
+    public DefaultEmailDelivery(
+            AppProperties properties,
+            ObjectProvider<JavaMailSender> mailSenderProvider,
+            @Value("${spring.mail.host:}") String mailHost,
+            @Value("${app.mail.from-address:no-reply@yemombizgrow.com}") String fromAddress,
+            @Autowired(required = false) EmailOutboxService outboxService) {
         this.properties = properties;
         this.mailSenderProvider = mailSenderProvider;
         this.mailHost = mailHost != null ? mailHost.trim() : "";
         this.fromAddress = fromAddress != null ? fromAddress.trim() : "no-reply@yemombizgrow.com";
+        this.outboxService = outboxService;
     }
 
     public boolean isSmtpConfigured() {
@@ -85,6 +96,24 @@ public class DefaultEmailDelivery implements EmailDelivery {
     }
 
     private void dispatchEmail(String recipientEmail, String subject, String htmlBody, String emailType, String actionUrl) {
+        if (outboxService != null) {
+            String eventType = emailType.toUpperCase().replace(' ', '_');
+            String idempotencyKey = TokenHasher.sha256Hex(eventType + ":" + recipientEmail + ":" + actionUrl);
+            outboxService.enqueue(
+                    (UUID) null,
+                    eventType,
+                    recipientEmail,
+                    subject,
+                    eventType.toLowerCase(),
+                    htmlBody,
+                    idempotencyKey
+            );
+            if (properties.getSecurity().getInvitation().isExposeDevToken()) {
+                log.info("[DEV] {} email for {}: url={}", emailType, recipientEmail, actionUrl);
+            }
+            return;
+        }
+
         if (isSmtpConfigured()) {
             try {
                 JavaMailSender mailSender = mailSenderProvider.getIfAvailable();

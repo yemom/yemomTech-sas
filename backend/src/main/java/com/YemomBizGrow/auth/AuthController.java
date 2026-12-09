@@ -9,6 +9,7 @@ import com.YemomBizGrow.auth.dto.ResetPasswordRequest;
 import com.YemomBizGrow.auth.dto.SessionResult;
 import com.YemomBizGrow.auth.dto.VerifyEmailRequest;
 import com.YemomBizGrow.common.response.MessageResponse;
+import com.YemomBizGrow.common.security.ClientIpResolver;
 import com.YemomBizGrow.common.security.CurrentUser;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,10 +36,12 @@ public class AuthController {
 
     private final AuthService authService;
     private final CookieService cookieService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AuthController(AuthService authService, CookieService cookieService) {
+    public AuthController(AuthService authService, CookieService cookieService, ClientIpResolver clientIpResolver) {
         this.authService = authService;
         this.cookieService = cookieService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/register")
@@ -135,10 +138,9 @@ public class AuthController {
     }
 
     private String clientIp(HttpServletRequest request) {
-        String xForwardedFor = request.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.isBlank()) {
-            return xForwardedFor.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        // Only trust X-Forwarded-For from an explicitly trusted proxy. Reading
+        // the header directly let a client spoof its IP and evade the
+        // per-IP login throttle (ClientIpResolver enforces the trust check).
+        return clientIpResolver.resolveClientIp(request);
     }
 }

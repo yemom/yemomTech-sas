@@ -37,6 +37,18 @@ class SafeHttpClientTest {
     }
 
     @Test
+    @DisplayName("TLS parameters enable HTTPS endpoint identification and SNI (hostname verification during handshake)")
+    void tlsParametersEnableEndpointIdentification() {
+        javax.net.ssl.SSLParameters params = new javax.net.ssl.SSLParameters();
+        SafeHttpClient.configureTlsParameters(params, "example.com");
+
+        assertThat(params.getEndpointIdentificationAlgorithm()).isEqualTo("HTTPS");
+        assertThat(params.getServerNames()).hasSize(1);
+        assertThat(((javax.net.ssl.SNIHostName) params.getServerNames().get(0)).getAsciiName())
+                .isEqualTo("example.com");
+    }
+
+    @Test
     @DisplayName("fetch catches connect error gracefully when host unreachable")
     void testFetchHandlesUnreachableHostGracefully() throws Exception {
         // Point to a non-listening test port on a documentation IP (TEST-NET-1: 192.0.2.1)

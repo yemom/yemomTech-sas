@@ -56,6 +56,11 @@ public class ChapaClient {
                 .noneMatch(p -> p.equals("dev") || p.equals("test") || p.equals("local"));
     }
 
+    /** Transient HTTP statuses (not definitive payment failure). */
+    static boolean isTransientHttp(int status) {
+        return status == 408 || status == 429 || status >= 500;
+    }
+
     public boolean isLiveConfigured() {
         return !secretKey.isBlank() && !secretKey.equalsIgnoreCase("mock") && !secretKey.equalsIgnoreCase("test");
     }
@@ -124,9 +129,13 @@ public class ChapaClient {
             log.error("Chapa initialize failed: status={}, body={}", response.statusCode(), response.body());
             return new ChapaInitializeResult(false, null, txRef, "Chapa initialize error: HTTP " + response.statusCode());
 
-        } catch (IOException | InterruptedException e) {
-            log.error("Chapa network exception during initialize for txRef: {}", txRef, e);
+        } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.error("Chapa initialize interrupted for txRef: {}", txRef, e);
+            return new ChapaInitializeResult(false, null, txRef, "Network error communicating with Chapa: " + e.getMessage());
+        } catch (IOException e) {
+            // ordinary IOException: do NOT restore interrupt flag
+            log.error("Chapa network exception during initialize for txRef: {}", txRef, e);
             return new ChapaInitializeResult(false, null, txRef, "Network error communicating with Chapa: " + e.getMessage());
         }
     }
@@ -196,11 +205,15 @@ public class ChapaClient {
             }
 
             log.warn("Chapa verify returned HTTP {}: {}", response.statusCode(), response.body());
-            return new ChapaVerifyResult(false, response.statusCode() >= 500 ? "transient" : "failed", txRef, null, null, null, "Verification failed with status " + response.statusCode(), response.statusCode() >= 500);
+            return new ChapaVerifyResult(false, isTransientHttp(response.statusCode()) ? "transient" : "failed", txRef, null, null, null, "Verification failed with status " + response.statusCode(), isTransientHttp(response.statusCode()));
 
-        } catch (IOException | InterruptedException e) {
-            log.error("Chapa verify exception for txRef: {}", txRef, e);
+        } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.error("Chapa verify interrupted for txRef: {}", txRef, e);
+            return new ChapaVerifyResult(false, "transient", txRef, null, null, null, "Verification exception: " + e.getMessage(), true);
+        } catch (IOException e) {
+            // ordinary IOException: do NOT restore interrupt flag
+            log.error("Chapa verify exception for txRef: {}", txRef, e);
             return new ChapaVerifyResult(false, "transient", txRef, null, null, null, "Verification exception: " + e.getMessage(), true);
         }
     }
